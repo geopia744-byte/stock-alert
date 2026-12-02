@@ -142,7 +142,6 @@ def main():
             if all(px < z["lo"] * 0.99 or px > z["hi"] * 1.01 for z in zones):      # 1% 이상 벗어나야 다시 알림 준비
                 st["inside"] = False
     wj(DATA / "state.json", state)
-    wj(DATA / "heartbeat.json", {"time": now.isoformat(timespec="seconds"), "mode": only})
 
 
 if __name__ == "__main__":

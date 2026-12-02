@@ -34,5 +34,5 @@ jobs:
         run: |
           git config user.name "watch-bot"
           git config user.email "watch-bot@users.noreply.github.com"
-          git add data/state.json data/heartbeat.json data/rt.json 2>/dev/null || true
+          git add data/state.json data/rt.json 2>/dev/null || true       # 알림 상태가 실제로 바뀐 때만 기록이 남아요 (매 실행마다 쌓이지 않아요)
           git diff --cached --quiet || (git commit -m "알림 기록 갱신" && git pull --rebase --autostash && git push)
