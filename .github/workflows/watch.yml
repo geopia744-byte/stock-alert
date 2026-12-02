@@ -1,0 +1,40 @@
+name: 관심종목 매수범위 알림
+
+on:
+  schedule:
+    - cron: "*/10 0-6 * * 1-5"   # 평일 한국시간 09:00~15:59 (UTC 00~06시) 10분마다: 주식
+    - cron: "5 * * * *"          # 매시 5분: 비트코인(24시간)
+  workflow_dispatch:             # 손으로 실행 (시험용)
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: 점검 (시각에 따라 주식/비트코인 구분)
+        env:
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ "$SCHEDULE" = "5 * * * *" ]; then MODE=btc; elif [ -z "$SCHEDULE" ]; then MODE=all; else MODE=stock; fi
+          python cloud_watch.py $MODE
+      - name: 알림 기록 저장
+        run: |
+          git config user.name "watch-bot"
+          git config user.email "watch-bot@users.noreply.github.com"
+          git add data/state.json data/heartbeat.json data/rt.json 2>/dev/null || true
+          git diff --cached --quiet || (git commit -m "알림 기록 갱신" && git push)
