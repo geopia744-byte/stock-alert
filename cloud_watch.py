@@ -5,6 +5,8 @@
 - 카카오 키·토큰    : GitHub Secrets (KAKAO_REST_KEY / KAKAO_CLIENT_SECRET / KAKAO_REFRESH_TOKEN). 새 갱신 토큰은 data/rt.json 에 보관.
 알림은 가격이 범위에 들어왔다는 사실만 알려주는 참고용이에요.
 """
+import base64
+import hashlib
 import json
 import os
 import sys
@@ -53,9 +55,30 @@ def price(code):
         return None
 
 
+def _fernet():
+    """갱신 토큰을 저장소 파일에 암호화해서 보관 (저장소가 공개여도 남이 못 읽게). 키는 비밀값(클라이언트 시크릿)에서 만들어요."""
+    from cryptography.fernet import Fernet
+    seed = (os.environ.get("KAKAO_CLIENT_SECRET", "") + os.environ.get("KAKAO_REST_KEY", "") + "stock-alert").encode()
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(seed).digest()))
+
+
+def load_rt():
+    enc = (rj(DATA / "rt.json", {}) or {}).get("enc")
+    if not enc:
+        return ""
+    try:
+        return _fernet().decrypt(enc.encode()).decode()
+    except Exception:
+        return ""
+
+
+def save_rt(rt):
+    wj(DATA / "rt.json", {"enc": _fernet().encrypt(rt.encode()).decode(), "saved": datetime.now(KST).isoformat(timespec="seconds")})
+
+
 def kakao_token():
     key, secret = os.environ.get("KAKAO_REST_KEY", ""), os.environ.get("KAKAO_CLIENT_SECRET", "")
-    rt = (rj(DATA / "rt.json", {}) or {}).get("refresh_token") or os.environ.get("KAKAO_REFRESH_TOKEN", "")
+    rt = load_rt() or os.environ.get("KAKAO_REFRESH_TOKEN", "")
     if not (key and rt):
         log("카카오 설정이 없어요 (Secrets 확인)")
         return None
@@ -67,7 +90,7 @@ def kakao_token():
         log(f"카카오 토큰 갱신 실패: {j.get('error')} {j.get('error_description')}")
         return None
     if j.get("refresh_token"):                                    # 만료가 가까워지면 새 갱신 토큰이 오므로 저장
-        wj(DATA / "rt.json", {"refresh_token": j["refresh_token"], "saved": datetime.now(KST).isoformat(timespec="seconds")})
+        save_rt(j["refresh_token"])
     return j["access_token"]
 
 
@@ -87,20 +110,18 @@ def fmt(code, v):
 
 def main():
     now = datetime.now(KST)
-    only = sys.argv[1] if len(sys.argv) > 1 else "all"           # stock / btc / all
+    only = sys.argv[1] if len(sys.argv) > 1 else "auto"           # stock / btc / all
     wl = rj(DATA / "zones.json", {}).get("items", [])
     state = rj(DATA / "state.json", {})
     tok = None
     log(f"점검 시작 ({only}) · 관심종목 {len(wl)}개")
-    if only == "all":                                              # 손으로 실행했을 때: 카카오 토큰이 클라우드에서 잘 갱신되는지 확인 (메시지는 안 보냄)
+    if only == "check":                                            # 손으로 실행했을 때: 카카오 토큰이 클라우드에서 잘 갱신되는지 확인 (메시지는 안 보냄)
         log("카카오 토큰 점검: " + ("성공" if kakao_token() else "실패"))
     for it in wl:
         code, name, zones = it["code"], it["name"], it.get("zones", [])
         if not zones:
             continue
-        if code == BTC and only == "stock":
-            continue
-        if code != BTC and (only == "btc" or not stock_open(now)):
+        if code != BTC and not stock_open(now):                    # 주식은 장이 열렸을 때만, 비트코인은 항상
             continue
         px = price(code)
         if px is None:
