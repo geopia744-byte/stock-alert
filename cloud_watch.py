@@ -92,6 +92,8 @@ def main():
     state = rj(DATA / "state.json", {})
     tok = None
     log(f"점검 시작 ({only}) · 관심종목 {len(wl)}개")
+    if only == "all":                                              # 손으로 실행했을 때: 카카오 토큰이 클라우드에서 잘 갱신되는지 확인 (메시지는 안 보냄)
+        log("카카오 토큰 점검: " + ("성공" if kakao_token() else "실패"))
     for it in wl:
         code, name, zones = it["code"], it["name"], it.get("zones", [])
         if not zones:
